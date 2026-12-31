@@ -1,0 +1,51 @@
+name: BTC Delta Scan
+
+on:
+  schedule:
+    # Har 5 minute scan. GitHub schedule kabhi late ho sakta hai (quotes
+    # workflow me dekha tha) - pakka time chahiye to cron-job.org se
+    # workflow_dispatch trigger lagao, README me steps hain.
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+    inputs:
+      send_test:
+        description: "Test message bhejo (NO TRADE report bhi Telegram par jayegi)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write   # state.json (duplicate signal rokne ke liye) commit karne ko
+
+concurrency:
+  group: btc-delta-scan
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Chart ke liye matplotlib
+        run: pip install --quiet matplotlib
+
+      - name: Scan BTC (1D -> 4H -> 1H -> 30m -> 5m)
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          if [ "${{ inputs.send_test }}" = "true" ]; then
+            python3 scanner.py --telegram --send-all
+          else
+            python3 scanner.py --telegram
+          fi
+
+      - name: Save signal state (duplicate rokne ke liye)
+        run: |
+          if [ -n "$(git status --porcelain state.json)" ]; then
+            git config user.name "btc-delta-scanner"
+            git config user.email "actions@github.com"
+            git add state.json
+            git commit -m "signal state update"
+            git push
+          fi
